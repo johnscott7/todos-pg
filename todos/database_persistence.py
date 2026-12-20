@@ -27,37 +27,45 @@ class DatabasePersistence:
             connection.close()
 
     def all_lists(self):
-        query = "SELECT * FROM lists"
-        logger.info("Executing query: %s", query)
+        query = """
+            SELECT lists.*,
+                    COUNT(todos.id) AS todos_count,
+                    COUNT(NULLIF(todos.completed, True)) AS todos_remaining
+            FROM lists
+            LEFT JOIN todos ON todos.list_id = lists.id
+            GROUP BY lists.id
+            ORDER BY lists.title
+        """
+        logger.info("Executing query: %s", query) 
         with self._database_connect() as conn:
             with conn.cursor(cursor_factory=DictCursor) as cursor:
                 cursor.execute(query)
                 results = cursor.fetchall()
 
         lists = [dict(result) for result in results]
-        for lst in lists:
-            todos = self._find_todos_for_list(lst['id'])
-            lst.setdefault('todos', todos)
 
         return lists
 
     def find_list(self, list_id):
-        query = "SELECT * FROM lists WHERE id = %s"
+        query ="""
+            SELECT lists.*,
+                    COUNT(todos.id) AS todos_count,
+                    COUNT(NULLIF(todos.completed, True)) AS todos_remaining
+            FROM lists
+            LEFT JOIN todos ON todos.list_id = lists.id
+            WHERE lists.id = %s
+            GROUP BY lists.id
+            ORDER BY lists.title;
+        """
         logger.info("Executing query: %s with list_id: %s", query, list_id)
         with self._database_connect() as conn:
             with conn.cursor(cursor_factory=DictCursor) as cursor:
                 cursor.execute(query, (list_id,))
-                row = cursor.fetchone()
+                result = cursor.fetchone()
 
-        if not row:
-            return None
+        return dict(result) if result else None
 
-        lst = dict(row)
-        todos = self._find_todos_for_list(list_id)
-        lst.setdefault('todos', todos)
-        return lst
-
-    def _find_todos_for_list(self, list_id):
+    def find_todos_for_list(self, list_id):
         query = "SELECT * FROM todos WHERE list_id = %s"
         logger.info("Executing query: %s with list_id: %s", query, list_id)
         with self._database_connect() as conn:
